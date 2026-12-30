@@ -4,7 +4,8 @@ name: Build MVX Android App
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
 
 jobs:
   build:
@@ -21,6 +22,10 @@ jobs:
 
       - name: Create Android project
         run: flutter create --platforms=android --org com.microverse --project-name mvx build_app
+
+      - name: Add Internet Permission
+        run: |
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />' build_app/android/app/src/main/AndroidManifest.xml
 
       - name: Copy MVX files
         run: |
@@ -40,7 +45,7 @@ jobs:
         working-directory: build_app
         run: flutter build appbundle --release
 
-      - name: Upload builds
+      - name: Upload Android Builds
         uses: actions/upload-artifact@v4
         with:
           name: MVX-Android
