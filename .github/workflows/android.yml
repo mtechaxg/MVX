@@ -1,5 +1,5 @@
 
-name: Build MVX Android App
+name: Build MICROVERSE Android App
 
 on:
   workflow_dispatch:
@@ -20,22 +20,26 @@ jobs:
         with:
           channel: stable
 
-      - name: Create Android project
+      - name: Create Android Project
         run: flutter create --platforms=android --org com.microverse --project-name mvx build_app
 
       - name: Add Internet Permission
         run: |
           sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />' build_app/android/app/src/main/AndroidManifest.xml
 
-      - name: Copy MVX files
+      - name: Copy Project Files
         run: |
           cp pubspec.yaml build_app/pubspec.yaml
           mkdir -p build_app/lib
           cp main.dart build_app/lib/main.dart
 
-      - name: Get packages
+      - name: Install Packages
         working-directory: build_app
         run: flutter pub get
+
+      - name: Check Dart Code
+        working-directory: build_app
+        run: flutter analyze --no-pub
 
       - name: Build APK
         working-directory: build_app
@@ -48,7 +52,7 @@ jobs:
       - name: Upload Android Builds
         uses: actions/upload-artifact@v4
         with:
-          name: MVX-Android
+          name: MICROVERSE-MVX-Android
           path: |
             build_app/build/app/outputs/flutter-apk/app-release.apk
             build_app/build/app/outputs/bundle/release/app-release.aab
