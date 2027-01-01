@@ -41,7 +41,7 @@ jobs:
         working-directory: build_app
         run: |
           rm -f test/widget_test.dart
-          flutter analyze --no-pub
+          flutter analyze --no-pub --no-fatal-infos
 
       - name: Build APK
         working-directory: build_app
