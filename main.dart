@@ -754,5 +754,48 @@ class _AiPageState extends State<AiPage> {
               ),
             ),
           ),
-          const SizedBox(height: 12),
-     
+        
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: controller,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (value) {
+                    if (value.trim().isEmpty) return;
+                    setState(() {
+                      answer = explain(value);
+                    });
+                    controller.clear();
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'Ask something...',
+                    filled: true,
+                    fillColor: panel,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                onPressed: () {
+                  final question = controller.text.trim();
+                  if (question.isEmpty) return;
+                  setState(() {
+                    answer = explain(question);
+                  });
+                  controller.clear();
+                },
+                icon: const Icon(Icons.send, color: cyan),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
