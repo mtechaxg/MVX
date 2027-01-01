@@ -1,13 +1,12 @@
-
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
-const navy = Color(0xFF071426);
-const panel = Color(0xFF10243B);
-const blue = Color(0xFF168BFF);
-const cyan = Color(0xFF31D7E8);
-const silver = Color(0xFFB9C8D8);
+const bg = Color(0xFF07111F);
+const panel = Color(0xFF101F32);
+const blue = Color(0xFF2589FF);
+const cyan = Color(0xFF37D5E8);
+const muted = Color(0xFF91A4BA);
 
 void main() {
   runApp(const MicroverseApp());
@@ -19,319 +18,639 @@ class MicroverseApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'MICROVERSE',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: navy,
+      title: 'MICROVERSE',
+      theme: ThemeData.dark().copyWith(
+        scaffoldBackgroundColor: bg,
         colorScheme: ColorScheme.fromSeed(
           seedColor: blue,
           brightness: Brightness.dark,
         ),
-        useMaterial3: true,
       ),
-      home: const MainScreen(),
+      home: const HomePage(),
     );
   }
-}
-
-class MarketItem {
-  final String id;
-  final String name;
-  final String symbol;
-  final double price;
-  final double change;
-
-  const MarketItem({
-    required this.id,
-    required this.name,
-    required this.symbol,
-    required this.price,
-    this.change = 0,
-  });
 }
 
 class ApiService {
-  static const timeout = Duration(seconds: 20);
+  static Future<dynamic> get(String url) async {
+    try {
+      final response = await http
+          .get(Uri.parse(url))
+          .timeout(const Duration(seconds: 15));
 
-  static Future<dynamic> getJson(String url) async {
-    final response = await http
-        .get(
-          Uri.parse(url),
-          headers: {'Accept': 'application/json'},
-        )
-        .timeout(timeout);
+      if (response.statusCode == 429) {
+        throw Exception('Request Limit Reached');
+      }
 
-    if (response.statusCode == 429) {
-      throw Exception('Request Limit Reached');
-    }
-    if (response.statusCode >= 500) {
-      throw Exception('Server Unavailable');
-    }
-    if (response.statusCode != 200) {
-      throw Exception('Data Not Available');
-    }
+      if (response.statusCode != 200) {
+        throw Exception('Server Unavailable');
+      }
 
-    return jsonDecode(response.body);
+      return jsonDecode(response.body);
+    } catch (e) {
+      if (e.toString().contains('Request Limit Reached')) rethrow;
+      if (e.toString().contains('Server Unavailable')) rethrow;
+      throw Exception('No Internet Connection');
+    }
   }
 
-  static Future<Map<String, dynamic>> getCurrencies() async {
-    final data = await getJson(
+  static Future<List<dynamic>> coins() async {
+    final data = await get(
+      'https://api.coingecko.com/api/v3/coins/markets'
+      '?vs_currency=usd&order=market_cap_desc&per_page=50&page=1',
+    );
+    return data as List<dynamic>;
+  }
+
+  static Future<Map<String, dynamic>> currencies() async {
+    final data = await get(
       'https://api.frankfurter.dev/v1/currencies',
     );
-
     return Map<String, dynamic>.from(data);
   }
 
-  static Future<Map<String, dynamic>> getRates() async {
-    final data = await getJson(
-      'https://api.frankfurter.dev/v1/latest?base=USD',
-    );
-
-    return Map<String, dynamic>.from(data['rates']);
-  }
-
-  static Future<List<MarketItem>> getCoins() async {
-    final data = await getJson(
-      'https://api.coinpaprika.com/v1/tickers?quotes=USD',
-    );
-
-    final List list = data as List;
-
-    return list.take(100).map((coin) {
-      final quote = coin['quotes']?['USD'] ?? {};
-
-      return MarketItem(
-        id: coin['id']?.toString() ?? '',
-        name: coin['name']?.toString() ?? 'Unknown',
-        symbol: coin['symbol']?.toString() ?? '',
-        price: (quote['price'] as num?)?.toDouble() ?? 0,
-        change: (quote['percent_change_24h'] as num?)
-                ?.toDouble() ??
-            0,
-      );
-    }).toList();
-  }
-
-  static Future<List<double>> currencyHistory(
-    String symbol,
+  static Future<Map<String, dynamic>> currencyHistory(
+    String currency,
     int days,
   ) async {
     final end = DateTime.now();
     final start = end.subtract(Duration(days: days));
 
     String date(DateTime d) =>
-        '${d.year.toString().padLeft(4, '0')}-'
-        '${d.month.toString().padLeft(2, '0')}-'
+        '${d.year}-${d.month.toString().padLeft(2, '0')}-'
         '${d.day.toString().padLeft(2, '0')}';
 
-    final url =
-        'https://api.frankfurter.dev/v1/${date(start)}..${date(end)}'
-        '?base=USD&symbols=$symbol';
-
-    final data = await getJson(url);
-    final rates = data['rates'] as Map<String, dynamic>;
-
-    final values = <double>[];
-
-    for (final entry in rates.values) {
-      final rate = (entry[symbol] as num?)?.toDouble();
-      if (rate != null && rate > 0) {
-        values.add(1 / rate);
-      }
-    }
-
-    return values;
+    return Map<String, dynamic>.from(
+      await get(
+        'https://api.frankfurter.dev/v1/'
+        '${date(start)}..${date(end)}?base=$currency&symbols=USD',
+      ),
+    );
   }
 
-  static Future<List<double>> coinHistory(
+  static Future<Map<String, dynamic>> coinHistory(
     String id,
     int days,
   ) async {
-    final end = DateTime.now();
-    final start = end.subtract(Duration(days: days));
-
-    String date(DateTime d) =>
-        '${d.year.toString().padLeft(4, '0')}-'
-        '${d.month.toString().padLeft(2, '0')}-'
-        '${d.day.toString().padLeft(2, '0')}';
-
-    final interval = days == 1 ? '1h' : '1d';
-
-    final url =
-        'https://api.coinpaprika.com/v1/tickers/$id/historical'
-        '?start=${date(start)}&interval=$interval';
-
-    final data = await getJson(url);
-
-    final values = <double>[];
-
-    for (final point in data as List) {
-      final price = (point['price'] as num?)?.toDouble();
-      if (price != null && price > 0) {
-        values.add(price);
-      }
-    }
-
-    return values;
+    return Map<String, dynamic>.from(
+      await get(
+        'https://api.coingecko.com/api/v3/coins/$id/market_chart'
+        '?vs_currency=usd&days=$days',
+      ),
+    );
   }
 }
 
-class MainScreen extends StatefulWidget {
-  const MainScreen({super.key});
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
 
   @override
-  State<MainScreen> createState() => _MainScreenState();
+  State<HomePage> createState() => _HomePageState();
 }
 
-class _MainScreenState extends State<MainScreen> {
+class _HomePageState extends State<HomePage> {
   int selected = 0;
 
-  final pages = const [
-    DashboardPage(),
-    CurrencyPage(),
-    CoinPage(),
-    AiPage(),
-    AcademyPage(),
-    SettingsPage(),
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Row(
+                children: [
+                  const Icon(Icons.public, color: cyan, size: 32),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'MICROVERSE',
+                      style: TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 2,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => setState(() => selected = 2),
+                    icon: const Icon(Icons.smart_toy, color: cyan),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: IndexedStack(
+                index: selected,
+                children: const [
+                  MarketPage(),
+                  AcademyPage(),
+                  AiPage(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: NavigationBar(
+        backgroundColor: panel,
+        selectedIndex: selected,
+        onDestinationSelected: (v) {
+          setState(() => selected = v);
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.candlestick_chart),
+            label: 'Markets',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.school),
+            label: 'Academy',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.smart_toy),
+            label: 'MVX AI',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class MarketPage extends StatefulWidget {
+  const MarketPage({super.key});
+
+  @override
+  State<MarketPage> createState() => _MarketPageState();
+}
+
+class _MarketPageState extends State<MarketPage> {
+  int tab = 0;
+  bool loading = true;
+  String? error;
+  List<dynamic> coins = [];
+  Map<String, dynamic> currencies = {};
+
+  @override
+  void initState() {
+    super.initState();
+    loadData();
+  }
+
+  Future<void> loadData() async {
+    setState(() {
+      loading = true;
+      error = null;
+    });
+
+    try {
+      if (tab == 0) {
+        currencies = await ApiService.currencies();
+      } else {
+        coins = await ApiService.coins();
+      }
+    } catch (e) {
+      error = e.toString().replaceFirst('Exception: ', '');
+    }
+
+    if (mounted) setState(() => loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: marketButton('CURRENCIES', 0),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: marketButton('COINS', 1),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 15),
+        Expanded(
+          child: loading
+              ? const Center(child: CircularProgressIndicator())
+              : error != null
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(error!),
+                          const SizedBox(height: 12),
+                          ElevatedButton(
+                            onPressed: loadData,
+                            child: const Text('RETRY'),
+                          ),
+                        ],
+                      ),
+                    )
+                  : tab == 0
+                      ? currencyList()
+                      : coinList(),
+        ),
+      ],
+    );
+  }
+
+  Widget marketButton(String title, int index) {
+    return ElevatedButton(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: tab == index ? blue : panel,
+        foregroundColor: Colors.white,
+        padding: const EdgeInsets.symmetric(vertical: 15),
+      ),
+      onPressed: () {
+        setState(() => tab = index);
+        loadData();
+      },
+      child: Text(title),
+    );
+  }
+
+  Widget currencyList() {
+    final names = currencies.keys.toList()..sort();
+
+    return ListView.builder(
+      itemCount: names.length,
+      itemBuilder: (context, index) {
+        final code = names[index];
+
+        return ListTile(
+          leading: CircleAvatar(
+            backgroundColor: panel,
+            child: Text(
+              code.substring(0, 2),
+              style: const TextStyle(color: cyan, fontSize: 11),
+            ),
+          ),
+          title: Text(code),
+          subtitle: Text(currencies[code].toString()),
+          trailing: const Icon(Icons.arrow_forward_ios, size: 15),
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => DetailPage(
+                  name: code,
+                  id: code,
+                  isCoin: false,
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget coinList() {
+    return ListView.builder(
+      itemCount: coins.length,
+      itemBuilder: (context, index) {
+        final coin = coins[index];
+
+        return ListTile(
+          leading: CircleAvatar(
+            backgroundColor: panel,
+            backgroundImage: coin['image'] != null
+                ? NetworkImage(coin['image'])
+                : null,
+            child: coin['image'] == null
+                ? const Icon(Icons.currency_bitcoin)
+                : null,
+          ),
+          title: Text(coin['name'] ?? 'Unknown'),
+          subtitle: Text(
+            (coin['symbol'] ?? '').toString().toUpperCase(),
+          ),
+          trailing: Text(
+            '\$${coin['current_price'] ?? '--'}',
+            style: const TextStyle(color: cyan),
+          ),
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => DetailPage(
+                  name: coin['name'] ?? 'Coin',
+                  id: coin['id'],
+                  isCoin: true,
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class DetailPage extends StatefulWidget {
+  final String name;
+  final String id;
+  final bool isCoin;
+
+  const DetailPage({
+    super.key,
+    required this.name,
+    required this.id,
+    required this.isCoin,
+  });
+
+  @override
+  State<DetailPage> createState() => _DetailPageState();
+}
+
+class _DetailPageState extends State<DetailPage> {
+  int days = 7;
+  bool loading = true;
+  String? error;
+  List<double> prices = [];
+
+  @override
+  void initState() {
+    super.initState();
+    loadHistory();
+  }
+
+  Future<void> loadHistory() async {
+    setState(() {
+      loading = true;
+      error = null;
+    });
+
+    try {
+      if (widget.isCoin) {
+        final data = await ApiService.coinHistory(widget.id, days);
+        final values = data['prices'] as List<dynamic>;
+        prices = values
+            .map((v) => (v[1] as num).toDouble())
+            .toList();
+      } else {
+        final data = await ApiService.currencyHistory(widget.id, days);
+        final rates = data['rates'] as Map<String, dynamic>;
+        prices = rates.values
+            .map((v) => (v['USD'] as num).toDouble())
+            .toList();
+      }
+
+      if (prices.isEmpty) {
+        error = 'History Unavailable';
+      }
+    } catch (e) {
+      error = e.toString().replaceFirst('Exception: ', '');
+    }
+
+    if (mounted) setState(() => loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final latest = prices.isNotEmpty ? prices.last : 0.0;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.name),
+        backgroundColor: bg,
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'CURRENT INFORMATION',
+              style: TextStyle(color: muted),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              latest == 0 ? '--' : latest.toStringAsFixed(4),
+              style: const TextStyle(
+                fontSize: 29,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 25),
+            const Text(
+              'PRICE HISTORY',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 15),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                timeButton('24H', 1),
+                timeButton('7D', 7),
+                timeButton('30D', 30),
+                timeButton('1Y', 365),
+              ],
+            ),
+            const SizedBox(height: 20),
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(15),
+                decoration: BoxDecoration(
+                  color: panel,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: loading
+                    ? const Center(
+                        child: CircularProgressIndicator(),
+                      )
+                    : error != null
+                        ? Center(child: Text(error!))
+                        : CustomPaint(
+                            painter: ChartPainter(prices),
+                            child: const SizedBox.expand(),
+                          ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget timeButton(String label, int value) {
+    return TextButton(
+      onPressed: () {
+        setState(() => days = value);
+        loadHistory();
+      },
+      child: Text(
+        label,
+        style: TextStyle(
+          color: days == value ? cyan : muted,
+        ),
+      ),
+    );
+  }
+}
+
+class ChartPainter extends CustomPainter {
+  final List<double> values;
+
+  ChartPainter(this.values);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.length < 2) return;
+
+    final minValue = values.reduce((a, b) => a < b ? a : b);
+    final maxValue = values.reduce((a, b) => a > b ? a : b);
+    final difference = maxValue - minValue;
+
+    final paint = Paint()
+      ..color = cyan
+      ..strokeWidth = 2.5
+      ..style = PaintingStyle.stroke;
+
+    final path = Path();
+
+    for (int i = 0; i < values.length; i++) {
+      final x = i / (values.length - 1) * size.width;
+      final y = difference == 0
+          ? size.height / 2
+          : size.height -
+              ((values[i] - minValue) / difference * size.height);
+
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant ChartPainter oldDelegate) {
+    return oldDelegate.values != values;
+  }
+}
+
+class AcademyPage extends StatelessWidget {
+  const AcademyPage({super.key});
+
+  final lessons = const [
+    'Currency Basics',
+    'Understanding Charts',
+    'Market Volatility',
+    'Understanding Risk',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        const Text(
+          'MVX ACADEMY',
+          style: TextStyle(
+            fontSize: 23,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Learn financial concepts step by step.',
+          style: TextStyle(color: muted),
+        ),
+        const SizedBox(height: 20),
+        for (int i = 0; i < lessons.length; i++)
+          Card(
+            color: panel,
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor: blue,
+                child: Text('${i + 1}'),
+              ),
+              title: Text(lessons[i]),
+              trailing: const Icon(Icons.arrow_forward_ios),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => LessonPage(
+                      title: lessons[i],
+                      index: i,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class LessonPage extends StatelessWidget {
+  final String title;
+  final int index;
+
+  const LessonPage({
+    super.key,
+    required this.title,
+    required this.index,
+  });
+
+  static const content = [
+    'Currencies are used to exchange value between countries. '
+        'Exchange rates show how much one currency is worth compared '
+        'with another.',
+    'Charts display historical price movements. The horizontal axis '
+        'usually represents time, while the vertical axis represents value.',
+    'Volatility describes how much a price changes over time. '
+        'High volatility means larger or more frequent changes.',
+    'Risk means uncertainty about an outcome. Learning about risk '
+        'helps people understand why financial decisions need care.',
   ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(
-        index: selected,
-        children: pages,
-      ),
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: panel,
-        selectedIndex: selected,
-        onDestinationSelected: (value) {
-          setState(() => selected = value);
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.currency_exchange),
-            label: 'Currencies',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.toll_outlined),
-            label: 'Coins',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.smart_toy_outlined),
-            label: 'MVX AI',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.school_outlined),
-            label: 'Academy',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            label: 'Settings',
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class AppHeader extends StatelessWidget {
-  final String subtitle;
-
-  const AppHeader({super.key, this.subtitle = 'Innovation Beyond Boundaries'});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
-      child: Row(
-        children: [
-          Container(
-            width: 43,
-            height: 43,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(13),
-              gradient: const LinearGradient(
-                colors: [blue, cyan],
-              ),
-            ),
-            child: const Icon(
-              Icons.all_inclusive,
-              color: navy,
-              size: 29,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'MICROVERSE',
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 2,
-                  ),
-                ),
-                Text(
-                  subtitle,
-                  style: const TextStyle(
-                    color: silver,
-                    fontSize: 10,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Text(
-            'MVX',
-            style: TextStyle(
-              color: cyan,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 2,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class PageShell extends StatelessWidget {
-  final String title;
-  final Widget child;
-
-  const PageShell({
-    super.key,
-    required this.title,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
+      appBar: AppBar(title: Text(title)),
+      body: Padding(
+        padding: const EdgeInsets.all(22),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const AppHeader(),
             Text(
               title,
               style: const TextStyle(
-                fontSize: 23,
+                fontSize: 25,
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 14),
-            Expanded(child: child),
+            const SizedBox(height: 20),
+            Text(
+              content[index],
+              style: const TextStyle(
+                fontSize: 17,
+                height: 1.7,
+              ),
+            ),
+            const SizedBox(height: 30),
+            const Text(
+              'Remember: This lesson is for education only.',
+              style: TextStyle(color: cyan),
+            ),
           ],
         ),
       ),
@@ -339,744 +658,91 @@ class PageShell extends StatelessWidget {
   }
 }
 
-class DashboardPage extends StatelessWidget {
-  const DashboardPage({super.key});
+class AiPage extends StatefulWidget {
+  const AiPage({super.key});
+
+  @override
+  State<AiPage> createState() => _AiPageState();
+}
+
+class _AiPageState extends State<AiPage> {
+  final controller = TextEditingController();
+  String answer = 'Hello! Ask me about currencies, charts, coins or risk.';
+
+  String explain(String question) {
+    final q = question.toLowerCase();
+
+    if (q.contains('currency') || q.contains('exchange')) {
+      return 'An exchange rate tells you how much one currency '
+          'is worth compared with another currency.';
+    }
+
+    if (q.contains('chart')) {
+      return 'A price chart displays historical price movements '
+          'over a selected period.';
+    }
+
+    if (q.contains('risk')) {
+      return 'Risk means uncertainty. Prices can change, and '
+          'past performance does not guarantee future results.';
+    }
+
+    if (q.contains('bitcoin') || q.contains('coin')) {
+      return 'Cryptocurrency is a digital asset. Its prices can '
+          'be highly volatile. Learn about it before making decisions.';
+    }
+
+    if (q.contains('volatility')) {
+      return 'Volatility describes how much a price changes '
+          'during a period of time.';
+    }
+
+    return 'I can explain currency exchange, charts, volatility, '
+        'cryptocurrency and financial risk. Try asking about one of these.';
+  }
 
   @override
   Widget build(BuildContext context) {
-    return PageShell(
-      title: 'Your Global Economy',
-      child: ListView(
+    return Padding(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF124C80), Color(0xFF087DAD)],
-              ),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'WELCOME TO MICROVERSE',
-                  style: TextStyle(
-                    letterSpacing: 1.5,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                SizedBox(height: 10),
-                Text(
-                  'Explore currencies, digital coins and global market information.',
-                  style: TextStyle(fontSize: 14),
-                ),
-              ],
+          const Text(
+            'MVX AI',
+            style: TextStyle(
+              fontSize: 25,
+              fontWeight: FontWeight.bold,
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 8),
           const Text(
-            'EXPLORE MARKETS',
-            style: TextStyle(
-              color: silver,
-              letterSpacing: 1.5,
-              fontWeight: FontWeight.bold,
+            'Your financial learning assistant',
+            style: TextStyle(color: muted),
+          ),
+          const SizedBox(height: 20),
+          Expanded(
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: panel,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: SingleChildScrollView(
+                child: Text(
+                  answer,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    height: 1.6,
+                  ),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 12),
-          _DashboardLink(
-            icon: Icons.currency_exchange,
-            title: 'CURRENCIES',
-            description: 'Explore international currency rates',
-            page: 1,
-          ),
-          _DashboardLink(
-            icon: Icons.toll,
-            title: 'COINS',
-            description: 'Explore cryptocurrency market data',
-            page: 2,
-          ),
-          _DashboardLink(
-            icon: Icons.smart_toy,
-            title: 'MVX AI',
-            description: 'Understand market information',
-            page: 3,
-          ),
-          _DashboardLink(
-            icon: Icons.school,
-            title: 'MVX ACADEMY',
-            description: 'Learn about markets and charts',
-            page: 4,
-          ),
-          const SizedBox(height: 15),
-          const Text(
-            'INFORMATION ONLY • NO TRANSACTIONS',
-            style: TextStyle(
-              color: silver,
-              fontSize: 10,
-              letterSpacing: 1,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DashboardLink extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String description;
-  final int page;
-
-  const _DashboardLink({
-    required this.icon,
-    required this.title,
-    required this.description,
-    required this.page,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () {
-          final state = context.findAncestorStateOfType<
-              _MainScreenState>();
-          state?.setState(() => state.selected = page);
-        },
-        child: Container(
-          padding: const EdgeInsets.all(15),
-          decoration: BoxDecoration(
-            color: panel,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            children: [
-              Icon(icon, color: cyan, size: 27),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      description,
-                      style: const TextStyle(
-                        color: silver,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.arrow_forward_ios, size: 15),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class CurrencyPage extends StatefulWidget {
-  const CurrencyPage({super.key});
-
-  @override
-  State<CurrencyPage> createState() => _CurrencyPageState();
-}
-
-class _CurrencyPageState extends State<CurrencyPage> {
-  Map<String, dynamic> names = {};
-  Map<String, dynamic> rates = {};
-  bool loading = true;
-  String? error;
-  String query = '';
-
-  @override
-  void initState() {
-    super.initState();
-    load();
-  }
-
-  Future<void> load() async {
-    setState(() {
-      loading = true;
-      error = null;
-    });
-
-    try {
-      final results = await Future.wait([
-        ApiService.getCurrencies(),
-        ApiService.getRates(),
-      ]);
-
-      if (!mounted) return;
-
-      setState(() {
-        names = results[0] as Map<String, dynamic>;
-        rates = results[1] as Map<String, dynamic>;
-        loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        error = friendlyError(e);
-        loading = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final codes = names.keys.where((code) {
-      final name = names[code].toString();
-      return code.toLowerCase().contains(query.toLowerCase()) ||
-          name.toLowerCase().contains(query.toLowerCase());
-    }).toList()
-      ..sort();
-
-    return PageShell(
-      title: 'Global Currencies',
-      child: Column(
-        children: [
-          SearchField(
-            hint: 'Search currency or country code...',
-            onChanged: (value) => setState(() => query = value),
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: loading
-                ? const LoadingBox()
-                : error != null
-                    ? ErrorBox(message: error!, retry: load)
-                    : codes.isEmpty
-                        ? const Center(child: Text('Data Not Available'))
-                        : ListView.separated(
-                            itemCount: codes.length,
-                            separatorBuilder: (_, __) =>
-                                const Divider(color: panel, height: 1),
-                            itemBuilder: (context, index) {
-                              final code = codes[index];
-                              final name = names[code].toString();
-                              final rate =
-                                  (rates[code] as num?)?.toDouble();
-
-                              return ListTile(
-                                contentPadding:
-                                    const EdgeInsets.symmetric(horizontal: 4),
-                                title: Text(
-                                  '$code  •  $name',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  rate == null
-                                      ? 'Rate unavailable'
-                                      : '1 USD = ${rate.toStringAsFixed(4)} $code',
-                                  style: const TextStyle(
-                                    color: silver,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                trailing: const Icon(
-                                  Icons.chevron_right,
-                                  color: cyan,
-                                ),
-                                onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => DetailPage(
-                                        name: name,
-                                        symbol: code,
-                                        currency: true,
-                                        usdPrice: rate == null || rate == 0
-                                            ? 0
-                                            : 1 / rate,
-                                        pkrRate:
-                                            (rates['PKR'] as num?)
-                                                    ?.toDouble() ??
-                                                0,
-                                      ),
-                                    ),
-                                  );
-                                },
-                              );
-                            },
-                          ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class CoinPage extends StatefulWidget {
-  const CoinPage({super.key});
-
-  @override
-  State<CoinPage> createState() => _CoinPageState();
-}
-
-class _CoinPageState extends State<CoinPage> {
-  List<MarketItem> coins = [];
-  bool loading = true;
-  String? error;
-  String query = '';
-
-  @override
-  void initState() {
-    super.initState();
-    load();
-  }
-
-  Future<void> load() async {
-    setState(() {
-      loading = true;
-      error = null;
-    });
-
-    try {
-      final result = await ApiService.getCoins();
-      if (!mounted) return;
-      setState(() {
-        coins = result;
-        loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        error = friendlyError(e);
-        loading = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final filtered = coins.where((coin) {
-      return coin.name.toLowerCase().contains(query.toLowerCase()) ||
-          coin.symbol.toLowerCase().contains(query.toLowerCase());
-    }).toList();
-
-    return PageShell(
-      title: 'Digital Coins',
-      child: Column(
-        children: [
-          SearchField(
-            hint: 'Search coin or symbol...',
-            onChanged: (value) => setState(() => query = value),
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: loading
-                ? const LoadingBox()
-                : error != null
-                    ? ErrorBox(message: error!, retry: load)
-                    : filtered.isEmpty
-                        ? const Center(child: Text('Data Not Available'))
-                        : ListView.separated(
-                            itemCount: filtered.length,
-                            separatorBuilder: (_, __) =>
-                                const Divider(color: panel, height: 1),
-                            itemBuilder: (context, index) {
-                              final coin = filtered[index];
-
-                              return ListTile(
-                                contentPadding:
-                                    const EdgeInsets.symmetric(horizontal: 4),
-                                title: Text(
-                                  '${coin.name} (${coin.symbol})',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  '\$${coin.price.toStringAsFixed(coin.price < 1 ? 6 : 2)}',
-                                  style: const TextStyle(
-                                  TextStyle(color: muted, fontSize: 12),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget currencyPage() {
-    return MarketList(
-      title: 'World Currencies',
-      loading: loading,
-      error: error,
-      retry: loadData,
-      items: currencyNames.keys.toList()..sort(),
-      itemBuilder: (context, code) {
-        final name = currencyNames[code].toString();
-        final rate = currencyRates[code];
-        final value = rate is num ? rate.toDouble() : 0.0;
-
-        return MarketRow(
-          leading: currencyFlag(code),
-          title: code,
-          subtitle: name,
-          value: value > 0
-              ? '1 USD = ${value.toStringAsFixed(4)} $code'
-              : 'Rate unavailable',
-          onTap: () {
-            openDetail(
-              title: code,
-              subtitle: name,
-              type: 'currency',
-              id: code,
-              price: value,
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget coinPage() {
-    return MarketList(
-      title: 'Cryptocurrency Market',
-      loading: loading,
-      error: error,
-      retry: loadData,
-      items: coinList,
-      itemBuilder: (context, item) {
-        final coin = Map<String, dynamic>.from(item);
-        final name = coin['name']?.toString() ?? 'Unknown';
-        final symbol = coin['symbol']?.toString() ?? '';
-        final id = coin['id']?.toString() ?? '';
-        final quotes = coin['quotes'] ?? {};
-        final usd = quotes['USD'] ?? {};
-        final price = (usd['price'] as num?)?.toDouble() ?? 0;
-        final rank = coin['rank']?.toString() ?? '-';
-
-        return MarketRow(
-          leading: CircleAvatar(
-            backgroundColor: panel,
-            child: Text(
-              symbol.length > 3 ? symbol.substring(0, 3) : symbol,
-              style: const TextStyle(
-                color: cyan,
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          title: name,
-          subtitle: '$symbol  •  Rank $rank',
-          value: '\$${price.toStringAsFixed(6)}',
-          onTap: () {
-            openDetail(
-              title: name,
-              subtitle: symbol,
-              type: 'coin',
-              id: id,
-              price: price,
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget sectionTitle(String text) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 18,
-        fontWeight: FontWeight.bold,
-        color: white,
-      ),
-    );
-  }
-
-  Widget infoTile(String title, String value, IconData icon) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 9),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: panel,
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: blue.withOpacity(0.4)),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: cyan),
-          const SizedBox(width: 12),
-          Expanded(child: Text(title)),
-          Text(
-            value,
-            style: const TextStyle(
-              color: cyan,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------- BRANDING ----------------
-
-class BrandTitle extends StatelessWidget {
-  const BrandTitle({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Container(
-          width: 37,
-          height: 37,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            gradient: const LinearGradient(
-              colors: [blue, cyan],
-            ),
-          ),
-          child: const Icon(
-            Icons.all_inclusive,
-            color: Colors.white,
-          ),
-        ),
-        const SizedBox(width: 10),
-        const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'MICROVERSE',
-              style: TextStyle(
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1.1,
-                fontSize: 16,
-                color: white,
-              ),
-            ),
-            Text(
-              'MVX  •  Innovation Beyond Boundaries',
-              style: TextStyle(
-                fontSize: 9,
-                color: cyan,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class WelcomeBanner extends StatelessWidget {
-  const WelcomeBanner({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF102D68), Color(0xFF07152F)],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: blue.withOpacity(0.7)),
-      ),
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.public, color: cyan, size: 35),
-          SizedBox(height: 12),
-          Text(
-            'One Platform.\nGlobal Knowledge.',
-            style: TextStyle(
-              color: white,
-              fontSize: 23,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          SizedBox(height: 7),
-          Text(
-            'Explore currencies, coins and market education.',
-            style: TextStyle(color: muted, fontSize: 12),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class HomeButton extends StatelessWidget {
-  final String title;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  const HomeButton({
-    super.key,
-    required this.title,
-    required this.icon,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        decoration: BoxDecoration(
-          color: panel,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: blue),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: cyan, size: 30),
-            const SizedBox(height: 8),
-            Text(
-              title,
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                color: white,
-                fontSize: 12,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------- MARKET LIST ----------------
-
-class MarketList extends StatefulWidget {
-  final String title;
-  final bool loading;
-  final String? error;
-  final Future<void> Function() retry;
-  final List<dynamic> items;
-  final Widget Function(BuildContext, dynamic) itemBuilder;
-
-  const MarketList({
-    super.key,
-    required this.title,
-    required this.loading,
-    required this.error,
-    required this.retry,
-    required this.items,
-    required this.itemBuilder,
-  });
-
-  @override
-  State<MarketList> createState() => _MarketListState();
-}
-
-class _MarketListState extends State<MarketList> {
-  String search = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final filtered = widget.items.where((item) {
-      final text = item is String
-          ? item
-          : '${item['name']} ${item['symbol']}';
-      return text.toLowerCase().contains(search.toLowerCase());
-    }).toList();
-
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: TextField(
-            onChanged: (value) => setState(() => search = value),
+          TextField(
+            controller: controller,
             decoration: InputDecoration(
-              hintText: 'Search ${widget.title}...',
-              prefixIcon: const Icon(Icons.search, color: cyan),
-              filled: true,
-              fillColor: panel,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(13),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 8,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  widget.title,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              Text(
-                '${filtered.length} items',
-                style: const TextStyle(color: muted, fontSize: 11),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: widget.loading
-              ? const LoadingBox()
-              : widget.error != null && widget.items.isEmpty
-                  ? ErrorBox(
-                      message: widget.error!,
-                      retry: widget.retry,
-                    )
-                  : filtered.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'No data available',
-                            style: TextStyle(color: muted),
-                          ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.only(bottom: 20),
-                          itemCount: filtered.length,
-                          itemBuilder: (context, index) {
-                            return widget.itemBuilder(
-                              context,
-                              filtered[index],
-                            );
-                          },
-                        ),
-        ),
-      ],
-    );
-  }
-}
-
-class MarketRow extends StatelessWidget {
-  final Widget leading;
-  final String title;
-  final String subtitle;
-  final String value;
-  final VoidCallback onTap;
-
-  const MarketRow({
-    super.key,
-    required this.leading,
-    required this.
+              hintText: 'Ask something...',
+ 
