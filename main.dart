@@ -1,3 +1,4 @@
+
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -48,19 +49,13 @@ class ApiService {
       }
 
       return jsonDecode(response.body);
-    } catch (e) {
-      if (e.toString().contains('Request Limit Reached')) rethrow;
-      if (e.toString().contains('Server Unavailable')) rethrow;
+    } on Exception catch (e) {
+      if (e.toString().contains('Request Limit Reached') ||
+          e.toString().contains('Server Unavailable')) {
+        rethrow;
+      }
       throw Exception('No Internet Connection');
     }
-  }
-
-  static Future<List<dynamic>> coins() async {
-    final data = await get(
-      'https://api.coingecko.com/api/v3/coins/markets'
-      '?vs_currency=usd&order=market_cap_desc&per_page=50&page=1',
-    );
-    return data as List<dynamic>;
   }
 
   static Future<Map<String, dynamic>> currencies() async {
@@ -70,6 +65,14 @@ class ApiService {
     return Map<String, dynamic>.from(data);
   }
 
+  static Future<List<dynamic>> coins() async {
+    final data = await get(
+      'https://api.coingecko.com/api/v3/coins/markets'
+      '?vs_currency=usd&order=market_cap_desc&per_page=50&page=1',
+    );
+    return List<dynamic>.from(data);
+  }
+
   static Future<Map<String, dynamic>> currencyHistory(
     String currency,
     int days,
@@ -77,28 +80,29 @@ class ApiService {
     final end = DateTime.now();
     final start = end.subtract(Duration(days: days));
 
-    String date(DateTime d) =>
-        '${d.year}-${d.month.toString().padLeft(2, '0')}-'
-        '${d.day.toString().padLeft(2, '0')}';
+    String date(DateTime d) {
+      return '${d.year}-${d.month.toString().padLeft(2, '0')}-'
+          '${d.day.toString().padLeft(2, '0')}';
+    }
 
-    return Map<String, dynamic>.from(
-      await get(
-        'https://api.frankfurter.dev/v1/'
-        '${date(start)}..${date(end)}?base=$currency&symbols=USD',
-      ),
+    final data = await get(
+      'https://api.frankfurter.dev/v1/'
+      '${date(start)}..${date(end)}?base=$currency&symbols=USD',
     );
+
+    return Map<String, dynamic>.from(data);
   }
 
   static Future<Map<String, dynamic>> coinHistory(
     String id,
     int days,
   ) async {
-    return Map<String, dynamic>.from(
-      await get(
-        'https://api.coingecko.com/api/v3/coins/$id/market_chart'
-        '?vs_currency=usd&days=$days',
-      ),
+    final data = await get(
+      'https://api.coingecko.com/api/v3/coins/$id/market_chart'
+      '?vs_currency=usd&days=$days',
     );
+
+    return Map<String, dynamic>.from(data);
   }
 }
 
@@ -157,8 +161,8 @@ class _HomePageState extends State<HomePage> {
       bottomNavigationBar: NavigationBar(
         backgroundColor: panel,
         selectedIndex: selected,
-        onDestinationSelected: (v) {
-          setState(() => selected = v);
+        onDestinationSelected: (value) {
+          setState(() => selected = value);
         },
         destinations: const [
           NavigationDestination(
@@ -215,7 +219,9 @@ class _MarketPageState extends State<MarketPage> {
       error = e.toString().replaceFirst('Exception: ', '');
     }
 
-    if (mounted) setState(() => loading = false);
+    if (mounted) {
+      setState(() => loading = false);
+    }
   }
 
   @override
@@ -226,13 +232,9 @@ class _MarketPageState extends State<MarketPage> {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              Expanded(
-                child: marketButton('CURRENCIES', 0),
-              ),
+              Expanded(child: marketButton('CURRENCIES', 0)),
               const SizedBox(width: 10),
-              Expanded(
-                child: marketButton('COINS', 1),
-              ),
+              Expanded(child: marketButton('COINS', 1)),
             ],
           ),
         ),
@@ -318,18 +320,18 @@ class _MarketPageState extends State<MarketPage> {
       itemCount: coins.length,
       itemBuilder: (context, index) {
         final coin = coins[index];
+        final image = coin['image'];
 
         return ListTile(
           leading: CircleAvatar(
             backgroundColor: panel,
-            backgroundImage: coin['image'] != null
-                ? NetworkImage(coin['image'])
-                : null,
-            child: coin['image'] == null
+            backgroundImage:
+                image != null ? NetworkImage(image.toString()) : null,
+            child: image == null
                 ? const Icon(Icons.currency_bitcoin)
                 : null,
           ),
-          title: Text(coin['name'] ?? 'Unknown'),
+          title: Text(coin['name']?.toString() ?? 'Unknown'),
           subtitle: Text(
             (coin['symbol'] ?? '').toString().toUpperCase(),
           ),
@@ -342,8 +344,8 @@ class _MarketPageState extends State<MarketPage> {
               context,
               MaterialPageRoute(
                 builder: (_) => DetailPage(
-                  name: coin['name'] ?? 'Coin',
-                  id: coin['id'],
+                  name: coin['name']?.toString() ?? 'Coin',
+                  id: coin['id'].toString(),
                   isCoin: true,
                 ),
               ),
@@ -393,14 +395,16 @@ class _DetailPageState extends State<DetailPage> {
       if (widget.isCoin) {
         final data = await ApiService.coinHistory(widget.id, days);
         final values = data['prices'] as List<dynamic>;
+
         prices = values
-            .map((v) => (v[1] as num).toDouble())
+            .map((value) => (value[1] as num).toDouble())
             .toList();
       } else {
         final data = await ApiService.currencyHistory(widget.id, days);
         final rates = data['rates'] as Map<String, dynamic>;
+
         prices = rates.values
-            .map((v) => (v['USD'] as num).toDouble())
+            .map((value) => (value['USD'] as num).toDouble())
             .toList();
       }
 
@@ -411,7 +415,9 @@ class _DetailPageState extends State<DetailPage> {
       error = e.toString().replaceFirst('Exception: ', '');
     }
 
-    if (mounted) setState(() => loading = false);
+    if (mounted) {
+      setState(() => loading = false);
+    }
   }
 
   @override
@@ -540,14 +546,14 @@ class ChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant ChartPainter oldDelegate) {
-    return oldDelegate.values != values;
+    return true;
   }
 }
 
 class AcademyPage extends StatelessWidget {
   const AcademyPage({super.key});
 
-  final lessons = const [
+  static const lessons = [
     'Currency Basics',
     'Understanding Charts',
     'Market Volatility',
@@ -648,7 +654,7 @@ class LessonPage extends StatelessWidget {
             ),
             const SizedBox(height: 30),
             const Text(
-              'Remember: This lesson is for education only.',
+              'This lesson is for education only.',
               style: TextStyle(color: cyan),
             ),
           ],
@@ -667,7 +673,9 @@ class AiPage extends StatefulWidget {
 
 class _AiPageState extends State<AiPage> {
   final controller = TextEditingController();
-  String answer = 'Hello! Ask me about currencies, charts, coins or risk.';
+
+  String answer =
+      'Hello! Ask me about currencies, charts, coins or risk.';
 
   String explain(String question) {
     final q = question.toLowerCase();
@@ -699,6 +707,12 @@ class _AiPageState extends State<AiPage> {
 
     return 'I can explain currency exchange, charts, volatility, '
         'cryptocurrency and financial risk. Try asking about one of these.';
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
   }
 
   @override
@@ -741,8 +755,4 @@ class _AiPageState extends State<AiPage> {
             ),
           ),
           const SizedBox(height: 12),
-          TextField(
-            controller: controller,
-            decoration: InputDecoration(
-              hintText: 'Ask something...',
- 
+     
